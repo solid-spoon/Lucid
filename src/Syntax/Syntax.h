@@ -1,7 +1,10 @@
 #import <Cocoa/Cocoa.h>
 #import "LucidSyntax.h"
+#import "LucidHighlighter.h"
 
 NS_ASSUME_NONNULL_BEGIN
+
+typedef void (^SyntaxScopePaintBlock)(NSString *scope, NSRange range);
 
 /// AppKit bridge: syntax registry, theme and text-storage highlighting.
 @interface Syntax : NSObject
@@ -16,6 +19,14 @@ NS_ASSUME_NONNULL_BEGIN
          fileName:(nullable NSString *)fileName
             range:(NSRange)range;
 
+/// Reports syntax scopes for an immutable string without touching AppKit state.
++ (void)highlightString:(NSString *)text
+               fileName:(nullable NSString *)fileName
+                  paint:(SyntaxScopePaintBlock)paint;
+
+/// Creates a queue-confined incremental highlighting session for a file.
++ (nullable LucidIncrementalHighlighter *)incrementalHighlighterForFileName:(nullable NSString *)fileName;
+
 /// Resolves a syntax by file name (base name, then extension).
 + (nullable LucidSyntax *)syntaxForFileName:(nullable NSString *)fileName;
 
@@ -25,6 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (NSColor *)defaultColor;
 + (NSColor *)backgroundColor;
++ (nullable NSColor *)colorForScope:(NSString *)scope;
 
 @end
 

@@ -108,6 +108,9 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
 @property (nonatomic, strong) FileTree *fileTree;
 @property (nonatomic, strong) EditorView *editorView;
 @property (nonatomic, strong) NSURL *fileURL;
+@property (nonatomic, assign) NSUInteger fileOpenGeneration;
+@property (nonatomic, assign) BOOL openingFile;
+@property (nonatomic, copy) NSString *titleBeforeFileOpen;
 
 - (BOOL)saveDocument;
 
@@ -216,9 +219,12 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
 }
 
 - (void)newDoc:(id)sender {
+    self.fileOpenGeneration++;
+    self.openingFile = NO;
+    self.titleBeforeFileOpen = nil;
+    [self.editorView setLoading:NO];
     self.fileURL = nil;
-    self.editorView.fileName = @"Untitled.m";
-    self.editorView.text =
+    [self.editorView setText:
         @"#import <Foundation/Foundation.h>\n"
          "\n"
          "int main(int argc, const char *argv[]) {\n"
@@ -226,7 +232,8 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
          "        NSLog(@\"Hello from Lucid!\");\n"
          "    }\n"
          "    return 0;\n"
-         "}\n";
+         "}\n"
+        fileName:@"Untitled.m"];
 
     self.window.title = @"Lucid — Untitled.m";
 }
@@ -248,6 +255,10 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
     if ([[NSFileManager defaultManager] fileExistsAtPath:cleanURL.path
                                             isDirectory:&isDirectory] &&
         isDirectory) {
+        self.fileOpenGeneration++;
+        self.openingFile = NO;
+        self.titleBeforeFileOpen = nil;
+        [self.editorView setLoading:NO];
         [self.fileTree loadDirectory:cleanURL];
         self.fileTree.hidden = NO;
         [self.splitView setPosition:220.0 ofDividerAtIndex:0];
@@ -261,22 +272,39 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
 }
 
 - (void)openFileAtURL:(NSURL *)url {
-    NSError *error = nil;
-    NSString *text = [NSString stringWithContentsOfURL:url
-                                              encoding:NSUTF8StringEncoding
-                                                 error:&error];
+    NSUInteger generation = ++self.fileOpenGeneration;
+    if (!self.openingFile) self.titleBeforeFileOpen = self.window.title;
+    self.openingFile = YES;
+    [self.editorView setLoading:YES];
+    self.window.title = [NSString stringWithFormat:@"Lucid — Opening %@…", url.lastPathComponent];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        NSString *text = [NSString stringWithContentsOfURL:url
+                                                  encoding:NSUTF8StringEncoding
+                                                     error:&error];
 
-    if (!text) {
-        NSString *message = error.localizedDescription ?: @"The file could not be opened.";
-        [self presentAlertWithTitle:@"Unable to Open File" message:message];
-        return;
-    }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf || generation != strongSelf.fileOpenGeneration) return;
+            strongSelf.openingFile = NO;
+            [strongSelf.editorView setLoading:NO];
 
-    self.fileURL = url;
-    self.editorView.fileName = url.lastPathComponent;
-    self.editorView.text = text;
-    self.window.title = [NSString stringWithFormat:@"Lucid — %@", url.lastPathComponent];
-    [self.editorView focus];
+            if (!text) {
+                strongSelf.window.title = strongSelf.titleBeforeFileOpen ?: @"Lucid — Untitled";
+                strongSelf.titleBeforeFileOpen = nil;
+                NSString *message = error.localizedDescription ?: @"The file could not be opened.";
+                [strongSelf presentAlertWithTitle:@"Unable to Open File" message:message];
+                return;
+            }
+
+            strongSelf.fileURL = url;
+            [strongSelf.editorView setText:text fileName:url.lastPathComponent];
+            strongSelf.window.title = [NSString stringWithFormat:@"Lucid — %@", url.lastPathComponent];
+            strongSelf.titleBeforeFileOpen = nil;
+            [strongSelf.editorView focus];
+        });
+    });
 }
 
 - (void)saveDoc:(id)sender {
@@ -284,6 +312,8 @@ static NSString *LucidReadTaskOutput(NSURL *url) {
 }
 
 - (BOOL)saveDocument {
+    if (self.openingFile) return NO;
+
     if (self.fileURL) {
         NSError *error = nil;
         BOOL saved = [self.editorView.text writeToURL:self.fileURL

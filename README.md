@@ -32,6 +32,13 @@ Requires macOS 11 or later and the Xcode command line tools (`clang` and `make`)
 make install
 ```
 
+Install the app bundle in the current user's Applications folder so Launchpad
+can discover it:
+
+```bash
+make app-install
+```
+
 ## Usage
 
 ```bash

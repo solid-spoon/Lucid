@@ -310,6 +310,30 @@
 
 #pragma mark - Highlighting
 
++ (void)highlightString:(NSString *)text
+               fileName:(NSString *)fileName
+                  paint:(SyntaxScopePaintBlock)paint {
+    if (text.length == 0 || !paint) return;
+
+    LucidSyntax *syntax = [self syntaxForFileName:fileName];
+    if (!syntax) return;
+
+    LucidHighlighter *highlighter = [[LucidHighlighter alloc] initWithSyntax:syntax];
+    highlighter.syntaxResolver = [LucidSyntaxScopeResolver shared];
+    [highlighter highlightString:text
+                           range:NSMakeRange(0, text.length)
+                           state:[highlighter initialState]
+                           paint:paint];
+}
+
++ (nullable LucidIncrementalHighlighter *)incrementalHighlighterForFileName:(NSString *)fileName {
+    LucidSyntax *syntax = [self syntaxForFileName:fileName];
+    if (!syntax) return nil;
+    return [[LucidIncrementalHighlighter alloc]
+        initWithSyntax:syntax
+        syntaxResolver:[LucidSyntaxScopeResolver shared]];
+}
+
 + (void)highlight:(NSTextStorage *)storage fileName:(NSString *)fileName {
     [self highlight:storage
            fileName:fileName

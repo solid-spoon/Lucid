@@ -122,6 +122,18 @@ static NSArray<NSString *> *LucidHighlight(LucidSyntax *syntax,
     return scopes;
 }
 
+static NSString *LucidIncrementalScopeAt(LucidHighlightBatch *batch, NSUInteger location) {
+    NSUInteger count = batch.spanData.length / sizeof(LucidHighlightSpan);
+    const LucidHighlightSpan *spans = batch.spanData.bytes;
+    for (NSUInteger index = 0; index < count; index++) {
+        if (NSLocationInRange(location, spans[index].range) &&
+            spans[index].scope < batch.scopes.count) {
+            return batch.scopes[spans[index].scope];
+        }
+    }
+    return nil;
+}
+
 static void LucidExpectScope(NSString *text,
                              NSArray<NSString *> *scopes,
                              NSString *substring,
@@ -216,6 +228,8 @@ static void TestC(void) {
     NSString *code = @"int main(void) { return 0; }\n";
     NSArray<NSString *> *scopes = LucidHighlight(syntax, code, registry);
     LucidExpectScope(code, scopes, @"int", @"storage.type.c", @"C int type");
+    LucidExpectScopeAt(code, scopes, [code rangeOfString:@"return"].location,
+                       @"keyword.control.c", @"C keyword at offset");
     LucidExpectScope(code, scopes, @"main", @"variable.function.c", @"C function name");
     LucidExpectScope(code, scopes, @"return", @"keyword.control.c", @"C return keyword");
     LucidExpectScope(code, scopes, @"0", @"constant.numeric.c", @"C number");
@@ -268,6 +282,98 @@ static void TestC(void) {
     }];
     LucidExpectScope(second, secondScopes, @"still", @"comment.block.c", @"continued comment");
     LucidExpectScope(second, secondScopes, @"int", @"storage.type.c", @"code after continued comment");
+}
+
+static void TestIncrementalHighlightCache(LucidTestRegistry *registry) {
+    LucidSyntax *syntax = [registry syntaxNamed:@"C.lucid-syntax"];
+    LucidIncrementalHighlighter *cache = [[LucidIncrementalHighlighter alloc]
+        initWithSyntax:syntax
+        syntaxResolver:registry];
+    NSString *text = @"int before;\n"
+                      "/* opening\n"
+                      "inside\n"
+                      "*/\n"
+                      "int after;\n"
+                      "int tail;\n";
+    NSError *error = nil;
+    LucidHighlightBatch *batch = [cache updateText:text
+                                       editedRange:NSMakeRange(NSNotFound, 0)
+                                    changeInLength:0
+                                      shouldCancel:nil
+                                             error:&error];
+    LucidExpect(batch != nil && error == nil, @"initial incremental cache builds: %@", error);
+    LucidExpect(batch.scannedLineCount == 6, @"initial cache scans all six lines");
+    NSRange inside = [text rangeOfString:@"inside"];
+    NSString *insideScope = LucidIncrementalScopeAt(batch, inside.location);
+    LucidExpect([insideScope hasPrefix:@"comment.block"],
+                @"initial cache highlights multiline comment, got %@", insideScope);
+
+    LucidHighlightBatch *visibleBatch = [cache highlightVisibleText:text
+                                                    visibleRange:inside
+                                                      shouldCancel:nil
+                                                              error:&error];
+    LucidExpect(visibleBatch != nil && visibleBatch.scannedLineCount == 3,
+                @"visible highlighting scans only the prefix needed for lexer state");
+    LucidExpect([LucidIncrementalScopeAt(visibleBatch, inside.location) hasPrefix:@"comment.block"],
+                @"visible-range pass carries multiline comment state");
+    LucidExpect(LucidIncrementalScopeAt(visibleBatch, [text rangeOfString:@"int before"].location) == nil,
+                @"visible-range pass omits spans outside the requested viewport");
+
+    NSRange before = [text rangeOfString:@"before"];
+    NSString *editedText = [text stringByReplacingCharactersInRange:before
+                                                        withString:@"changed"];
+    batch = [cache updateText:editedText
+                 editedRange:before
+              changeInLength:1
+                shouldCancel:nil
+                       error:&error];
+    LucidExpect(batch != nil && batch.scannedLineCount == 1,
+                @"unchanged end state limits an ordinary edit to one line");
+
+    NSRange changedWord = [editedText rangeOfString:@"changed"];
+    NSString *cancelledText = [editedText stringByReplacingCharactersInRange:changedWord
+                                                                   withString:@"before"];
+    __block NSUInteger cancellationChecks = 0;
+    LucidHighlightBatch *cancelledBatch = [cache updateText:cancelledText
+                                               editedRange:changedWord
+                                            changeInLength:-1
+                                              shouldCancel:^BOOL{
+        return ++cancellationChecks >= 2;
+    }
+                                                       error:&error];
+    LucidExpect(cancelledBatch == nil && error == nil,
+                @"stale incremental passes cancel without changing the cache");
+
+    NSRange opener = [editedText rangeOfString:@"/*"];
+    NSString *withoutOpener = [editedText stringByReplacingCharactersInRange:opener withString:@""];
+    batch = [cache updateText:withoutOpener
+                 editedRange:opener
+              changeInLength:-2
+                shouldCancel:nil
+                       error:&error];
+    LucidExpect(batch != nil && error == nil, @"comment edit updates cache: %@", error);
+    LucidExpect(batch.scannedLineCount < 6,
+                @"cache stops after comment state converges (%lu lines)",
+                (unsigned long)batch.scannedLineCount);
+    inside = [withoutOpener rangeOfString:@"inside"];
+    insideScope = LucidIncrementalScopeAt(batch, inside.location);
+    LucidExpect(insideScope == nil,
+                @"removing comment opener clears comment scope, got %@", insideScope);
+
+    NSRange insideRange = [withoutOpener rangeOfString:@"inside"];
+    NSUInteger insertion = NSMaxRange(insideRange);
+    NSString *withLineBreak = [withoutOpener stringByReplacingCharactersInRange:NSMakeRange(insertion, 0)
+                                                                        withString:@"\n"];
+    batch = [cache updateText:withLineBreak
+                 editedRange:NSMakeRange(insertion, 0)
+              changeInLength:1
+                shouldCancel:nil
+                       error:&error];
+    LucidExpect(batch != nil && error == nil, @"newline edit updates cached offsets: %@", error);
+    NSRange tailKeyword = [withLineBreak rangeOfString:@"int tail"];
+    NSString *tailScope = LucidIncrementalScopeAt(batch, tailKeyword.location);
+    LucidExpect([tailScope hasPrefix:@"storage.type"],
+                @"newline edits repaint shifted suffix, got %@", tailScope);
 }
 
 static void TestObjectiveCAndCpp(void) {
@@ -416,6 +522,7 @@ static int LucidRunTests(int argc, const char *argv[]) {
 
     TestParserAndInlineSyntax();
     TestC();
+    TestIncrementalHighlightCache(registry);
     TestObjectiveCAndCpp();
     TestMarkdown();
     TestYAMLMakeAndGitConfig();

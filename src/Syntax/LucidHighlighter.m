@@ -77,6 +77,333 @@ static NSString *LucidEmbedScopeForName(NSString *name) {
                             signature:(NSString *)signature;
 @end
 
+@interface LucidHighlightBatch ()
+@property (nonatomic, copy, readwrite) NSData *spanData;
+@property (nonatomic, copy, readwrite) NSArray<NSString *> *scopes;
+@property (nonatomic, assign, readwrite) NSRange changedRange;
+@property (nonatomic, assign, readwrite) NSUInteger scannedLineCount;
+@end
+
+@implementation LucidHighlightBatch
+@end
+
+@interface LucidCachedLine : NSObject
+@property (nonatomic, assign) NSUInteger length;
+@property (nonatomic, strong) LucidState *endState;
+@property (nonatomic, copy) NSData *spanData;
+@end
+
+@implementation LucidCachedLine
+@end
+
+@interface LucidIncrementalHighlighter ()
+@property (nonatomic, strong) LucidSyntax *syntax;
+@property (nonatomic, strong) LucidHighlighter *highlighter;
+@property (nonatomic, strong) NSMutableArray<LucidCachedLine *> *lines;
+@property (nonatomic, strong) NSMutableData *lineOffsets;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *scopeIDs;
+@property (nonatomic, strong) NSMutableArray<NSString *> *scopes;
+@property (nonatomic, copy, nullable) NSString *cachedText;
+@property (nonatomic, weak, nullable) id<LucidSyntaxResolving> syntaxResolver;
+@end
+
+static NSError *LucidHighlightCacheError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"LucidHighlightCacheError"
+                               code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+
+static void LucidAppendSpanData(NSMutableData *target,
+                                NSData *source,
+                                NSUInteger baseOffset) {
+    if (source.length == 0) return;
+    NSUInteger count = source.length / sizeof(LucidHighlightSpan);
+    const LucidHighlightSpan *sourceSpans = source.bytes;
+    for (NSUInteger index = 0; index < count; index++) {
+        LucidHighlightSpan span = sourceSpans[index];
+        span.range.location += baseOffset;
+        [target appendBytes:&span length:sizeof(span)];
+    }
+}
+
+@implementation LucidIncrementalHighlighter
+
+- (instancetype)initWithSyntax:(LucidSyntax *)syntax
+                 syntaxResolver:(nullable id<LucidSyntaxResolving>)syntaxResolver {
+    self = [super init];
+    if (self) {
+        _syntax = syntax;
+        _syntaxResolver = syntaxResolver;
+        _highlighter = [[LucidHighlighter alloc] initWithSyntax:syntax];
+        _highlighter.syntaxResolver = syntaxResolver;
+        _lines = [NSMutableArray array];
+        _lineOffsets = [NSMutableData dataWithLength:sizeof(NSUInteger)];
+        _scopeIDs = [NSMutableDictionary dictionary];
+        _scopes = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (NSUInteger)lineIndexForOffset:(NSUInteger)offset {
+    NSUInteger count = self.lines.count;
+    if (count == 0) return 0;
+
+    const NSUInteger *offsets = self.lineOffsets.bytes;
+    NSUInteger low = 0;
+    NSUInteger high = count;
+    while (low < high) {
+        NSUInteger middle = low + (high - low) / 2;
+        if (offsets[middle] <= offset) low = middle + 1;
+        else high = middle;
+    }
+    return low == 0 ? 0 : MIN(low - 1, count - 1);
+}
+
+- (NSUInteger)boundaryIndexForOffset:(NSUInteger)offset {
+    NSUInteger count = self.lines.count;
+    const NSUInteger *offsets = self.lineOffsets.bytes;
+    NSUInteger low = 0;
+    NSUInteger high = count + 1;
+    while (low < high) {
+        NSUInteger middle = low + (high - low) / 2;
+        if (offsets[middle] < offset) low = middle + 1;
+        else high = middle;
+    }
+    return low <= count && offsets[low] == offset ? low : NSNotFound;
+}
+
+- (nullable NSNumber *)scopeIDForName:(NSString *)name {
+    NSNumber *existing = self.scopeIDs[name];
+    if (existing) return existing;
+    if (self.scopes.count >= UINT8_MAX + 1) return nil;
+
+    NSNumber *scopeID = @(self.scopes.count);
+    self.scopeIDs[name] = scopeID;
+    [self.scopes addObject:name];
+    return scopeID;
+}
+
+- (nullable LucidHighlightBatch *)highlightVisibleText:(NSString *)text
+                                           visibleRange:(NSRange)visibleRange
+                                          shouldCancel:(nullable LucidCancellationBlock)shouldCancel
+                                                   error:(NSError **)error {
+    if (error) *error = nil;
+    NSString *source = [text copy] ?: @"";
+    if (source.length == 0) {
+        LucidHighlightBatch *empty = [[LucidHighlightBatch alloc] init];
+        empty.spanData = [NSData data];
+        empty.scopes = [self.scopes copy];
+        empty.changedRange = NSMakeRange(0, 0);
+        empty.scannedLineCount = 0;
+        return empty;
+    }
+
+    if (visibleRange.location > source.length) visibleRange.location = source.length;
+    if (visibleRange.length > source.length - visibleRange.location) {
+        visibleRange.length = source.length - visibleRange.location;
+    }
+    if (visibleRange.length == 0) visibleRange = NSMakeRange(0, MIN(source.length, 1));
+
+    NSUInteger visibleEnd = NSMaxRange(visibleRange);
+    NSUInteger cursor = 0;
+    NSUInteger lineCount = 0;
+    LucidState *state = [self.highlighter initialState];
+    NSMutableData *spans = [NSMutableData data];
+    __block BOOL scopeOverflow = NO;
+
+    while (cursor < visibleEnd) {
+        if (shouldCancel && shouldCancel()) return nil;
+        NSRange lineRange = [source lineRangeForRange:NSMakeRange(cursor, 0)];
+        if (lineRange.length == 0 || lineRange.location != cursor) break;
+        state = [self.highlighter highlightString:source
+                                           range:lineRange
+                                           state:state
+                                      shouldCancel:shouldCancel
+                                           paint:^(NSString *scope, NSRange range) {
+            NSRange intersection = NSIntersectionRange(range, visibleRange);
+            if (scope.length == 0 || intersection.length == 0) return;
+            NSNumber *scopeID = [self scopeIDForName:scope];
+            if (!scopeID) {
+                scopeOverflow = YES;
+                return;
+            }
+            LucidHighlightSpan span = {intersection, scopeID.unsignedCharValue};
+            [spans appendBytes:&span length:sizeof(span)];
+        }];
+        if (shouldCancel && shouldCancel()) return nil;
+        if (scopeOverflow) {
+            if (error) *error = LucidHighlightCacheError(1, @"The syntax uses more than 256 distinct scopes.");
+            return nil;
+        }
+        lineCount++;
+        cursor = NSMaxRange(lineRange);
+    }
+
+    LucidHighlightBatch *batch = [[LucidHighlightBatch alloc] init];
+    batch.spanData = spans;
+    batch.scopes = [self.scopes copy];
+    batch.changedRange = visibleRange;
+    batch.scannedLineCount = lineCount;
+    return batch;
+}
+
+- (nullable LucidHighlightBatch *)updateText:(NSString *)text
+                                  editedRange:(NSRange)editedRange
+                               changeInLength:(NSInteger)changeInLength
+                                  shouldCancel:(nullable LucidCancellationBlock)shouldCancel
+                                        error:(NSError **)error {
+    if (error) *error = nil;
+    if (shouldCancel && shouldCancel()) return nil;
+    NSString *source = [text copy] ?: @"";
+    NSString *oldText = self.cachedText;
+    BOOL fullRebuild = !oldText || editedRange.location == NSNotFound ||
+        editedRange.location > oldText.length ||
+        editedRange.length > oldText.length - editedRange.location;
+
+    NSUInteger replacementLength = 0;
+    if (!fullRebuild) {
+        NSInteger signedReplacementLength = (NSInteger)editedRange.length + changeInLength;
+        if (signedReplacementLength < 0 ||
+            (NSUInteger)signedReplacementLength > source.length ||
+            editedRange.location > source.length - (NSUInteger)signedReplacementLength ||
+            oldText.length - editedRange.length + (NSUInteger)signedReplacementLength != source.length) {
+            fullRebuild = YES;
+        } else {
+            replacementLength = (NSUInteger)signedReplacementLength;
+        }
+    }
+
+    NSUInteger oldLineCount = self.lines.count;
+    NSUInteger startLine = fullRebuild ? 0 : [self lineIndexForOffset:editedRange.location];
+    NSUInteger startOffset = fullRebuild || oldLineCount == 0
+        ? 0
+        : ((const NSUInteger *)self.lineOffsets.bytes)[startLine];
+    NSUInteger newReplacementEnd = fullRebuild
+        ? 0
+        : editedRange.location + replacementLength;
+
+    NSMutableArray<LucidCachedLine *> *scannedLines = [NSMutableArray array];
+    NSMutableData *changedSpans = [NSMutableData data];
+    LucidState *state = (!fullRebuild && startLine > 0)
+        ? self.lines[startLine - 1].endState
+        : [self.highlighter initialState];
+
+    NSUInteger cursor = startOffset;
+    NSUInteger scannedLineCount = 0;
+    NSUInteger convergedBoundary = NSNotFound;
+    __block BOOL scopeOverflow = NO;
+
+    while (cursor < source.length) {
+        NSRange lineRange = [source lineRangeForRange:NSMakeRange(cursor, 0)];
+        if (lineRange.length == 0 || lineRange.location != cursor) break;
+
+        NSMutableData *lineSpans = [NSMutableData data];
+        NSUInteger lineBase = cursor;
+        state = [self.highlighter highlightString:source
+                                            range:lineRange
+                                            state:state
+                                       shouldCancel:shouldCancel
+                                            paint:^(NSString *scope, NSRange range) {
+            if (scope.length == 0 || range.length == 0) return;
+            NSNumber *scopeID = [self scopeIDForName:scope];
+            if (!scopeID) {
+                scopeOverflow = YES;
+                return;
+            }
+            LucidHighlightSpan span = {range, scopeID.unsignedCharValue};
+            LucidHighlightSpan localSpan = span;
+            localSpan.range.location -= lineBase;
+            [lineSpans appendBytes:&localSpan length:sizeof(localSpan)];
+            [changedSpans appendBytes:&span length:sizeof(span)];
+        }];
+        if (shouldCancel && shouldCancel()) return nil;
+        if (scopeOverflow) {
+            if (error) *error = LucidHighlightCacheError(1, @"The syntax uses more than 256 distinct scopes.");
+            return nil;
+        }
+
+        LucidCachedLine *cachedLine = [[LucidCachedLine alloc] init];
+        cachedLine.length = lineRange.length;
+        cachedLine.endState = state;
+        cachedLine.spanData = lineSpans;
+        [scannedLines addObject:cachedLine];
+        scannedLineCount++;
+        cursor = NSMaxRange(lineRange);
+
+        if (!fullRebuild && cursor >= newReplacementEnd) {
+            NSInteger mappedOldBoundary = (NSInteger)cursor - changeInLength;
+            if (mappedOldBoundary >= 0 && (NSUInteger)mappedOldBoundary <= oldText.length) {
+                NSUInteger boundary = [self boundaryIndexForOffset:(NSUInteger)mappedOldBoundary];
+                if (boundary != NSNotFound && boundary > startLine &&
+                    [self.lines[boundary - 1].endState isEquivalentToState:state]) {
+                    convergedBoundary = boundary;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (cursor < source.length && !fullRebuild && scannedLineCount == 0) {
+        fullRebuild = YES;
+        return [self updateText:source
+                    editedRange:NSMakeRange(NSNotFound, 0)
+                 changeInLength:0
+                  shouldCancel:shouldCancel
+                          error:error];
+    }
+
+    NSMutableArray<LucidCachedLine *> *updatedLines = [NSMutableArray array];
+    if (!fullRebuild && startLine > 0) {
+        [updatedLines addObjectsFromArray:[self.lines subarrayWithRange:NSMakeRange(0, startLine)]];
+    }
+    [updatedLines addObjectsFromArray:scannedLines];
+    if (convergedBoundary != NSNotFound && convergedBoundary < oldLineCount) {
+        [updatedLines addObjectsFromArray:[self.lines
+            subarrayWithRange:NSMakeRange(convergedBoundary, oldLineCount - convergedBoundary)]];
+    }
+
+    BOOL lineCountChanged = updatedLines.count != oldLineCount;
+    NSUInteger finalLength = 0;
+    for (LucidCachedLine *line in updatedLines) finalLength += line.length;
+    if (finalLength != source.length) {
+        if (error) *error = LucidHighlightCacheError(2, @"The incremental line cache does not match the document length.");
+        return nil;
+    }
+
+    NSMutableData *offsets = [NSMutableData dataWithLength:(updatedLines.count + 1) * sizeof(NSUInteger)];
+    NSUInteger *offsetValues = offsets.mutableBytes;
+    NSUInteger offset = 0;
+    for (NSUInteger index = 0; index < updatedLines.count; index++) {
+        offsetValues[index] = offset;
+        offset += updatedLines[index].length;
+    }
+    offsetValues[updatedLines.count] = offset;
+
+    NSRange changedRange = NSMakeRange(startOffset, cursor >= startOffset ? cursor - startOffset : 0);
+    if (lineCountChanged) {
+        changedRange.length = source.length - MIN(startOffset, source.length);
+        NSUInteger suffixStart = scannedLines.count > 0 ? startLine + scannedLines.count : startLine;
+        NSUInteger suffixOffset = offsetValues[MIN(suffixStart, updatedLines.count)];
+        for (NSUInteger index = suffixStart; index < updatedLines.count; index++) {
+            LucidAppendSpanData(changedSpans, updatedLines[index].spanData, suffixOffset);
+            suffixOffset += updatedLines[index].length;
+        }
+    }
+
+    self.lines = updatedLines;
+    self.lineOffsets = offsets;
+    self.cachedText = source;
+
+    LucidHighlightBatch *batch = [[LucidHighlightBatch alloc] init];
+    batch.spanData = changedSpans;
+    batch.scopes = [self.scopes copy];
+    batch.changedRange = changedRange;
+    batch.scannedLineCount = scannedLineCount;
+    return batch;
+}
+
+@end
+
 
 static NSString *LucidEffectiveMetaScope(NSArray<LucidFrame *> *stack) {
     for (NSInteger i = (NSInteger)stack.count - 1; i >= 0; i--) {
@@ -437,6 +764,18 @@ static NSString *LucidEffectiveMetaScope(NSArray<LucidFrame *> *stack) {
                          range:(NSRange)range
                          state:(LucidState *)state
                          paint:(nullable LucidPaintBlock)paint {
+    return [self highlightString:text
+                           range:range
+                           state:state
+                     shouldCancel:nil
+                           paint:paint];
+}
+
+- (LucidState *)highlightString:(NSString *)text
+                         range:(NSRange)range
+                         state:(LucidState *)state
+                    shouldCancel:(nullable LucidCancellationBlock)shouldCancel
+                          paint:(nullable LucidPaintBlock)paint {
     if (!text || text.length == 0) return state ?: [LucidState initialState];
 
     NSUInteger textLength = text.length;
@@ -458,6 +797,7 @@ static NSString *LucidEffectiveMetaScope(NSArray<LucidFrame *> *stack) {
     LucidContext *mainContext = self.syntax.mainContext;
 
     while (cursorLine < endLimit) {
+        if (shouldCancel && shouldCancel()) break;
         NSRange lineRange = [text lineRangeForRange:NSMakeRange(cursorLine, 0)];
         if (lineRange.length == 0) break;
         NSUInteger lineEnd = MIN(NSMaxRange(lineRange), textLength);
@@ -476,6 +816,9 @@ static NSString *LucidEffectiveMetaScope(NSArray<LucidFrame *> *stack) {
         NSUInteger guard = 0;
 
         while (pos < lineLength && guard++ < 200000) {
+            if ((guard & 0xFF) == 0 && shouldCancel && shouldCancel()) {
+                return [[LucidState alloc] initWithFrames:stack];
+            }
             LucidFrame *topFrame = stack.lastObject;
             LucidContext *activeContext = topFrame ? topFrame.matchContext : mainContext;
             if (!activeContext) break;
