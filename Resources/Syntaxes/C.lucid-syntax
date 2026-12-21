@@ -1,0 +1,67 @@
+name: C
+scope: source.c
+extensions: c, h
+
+# ---------------------------------------------------------------------------
+# C grammar for Lucid.  Rules are tried in order at the earliest position.
+# ---------------------------------------------------------------------------
+
+context main
+include preprocessor
+include comments
+include strings
+include numbers
+include constants
+include types
+include keywords
+include operators
+include functions
+include labels
+
+context preprocessor
+rule	^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]+(<[^>\n]*>|"[^"\n]*")	keyword.control.import.c	captures=1:keyword.control.import.c,2:string.quoted.include.c
+rule	^[[:space:]]*#[[:space:]]*define[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)(?=[[:space:]]*\()	keyword.control.import.c	captures=1:entity.name.function.c
+rule	^[[:space:]]*#[[:space:]]*define[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	keyword.control.import.c	captures=1:entity.name.constant.c
+rule	^[[:space:]]*#[[:space:]]*undef[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	keyword.control.import.c	captures=1:entity.name.constant.c
+rule	^[[:space:]]*#[[:space:]]*(if|ifdef|ifndef|elif|else|endif|error|warning|pragma|line)\b	keyword.control.import.c
+rule	^[[:space:]]*#[[:space:]]*[A-Za-z_][A-Za-z0-9_]*	keyword.control.import.c
+
+context comments
+region	/\*\*	\*/	comment.block.documentation.c	begin=punctuation.definition.comment.begin.c	end=punctuation.definition.comment.end.c
+region	/\*!	\*/	comment.block.documentation.c	begin=punctuation.definition.comment.begin.c	end=punctuation.definition.comment.end.c
+region	/\*	\*/	comment.block.c	begin=punctuation.definition.comment.begin.c	end=punctuation.definition.comment.end.c
+region	//[/!]?	$	comment.line.double-slash.c	line	begin=punctuation.definition.comment.c
+
+context strings
+region	(?:u8|u|U|L)?"	"	string.quoted.double.c	escape=\	escape_scope=constant.character.escape.c	line=1	continuation=\
+region	(?:u8|u|U|L)?'	'	string.quoted.single.c	escape=\	escape_scope=constant.character.escape.c	line=1	continuation=\
+
+context numbers
+rule	\b(0[xX][0-9a-fA-F']+|0[bB][01']+|[0-9][0-9']*(?:\.[0-9']*)?(?:[eE][+-]?[0-9]+)?)[uUlLfF]*\b	constant.numeric.c
+
+context constants
+rule	\b(NULL|EOF|SEEK_SET|SEEK_CUR|SEEK_END|EXIT_SUCCESS|EXIT_FAILURE|BUFSIZ|FILENAME_MAX)\b	constant.language.c
+rule	\b(true|false)\b	constant.language.c
+rule	\b(stdin|stdout|stderr|errno)\b	support.variable.c
+
+context types
+rule	\b(struct|union|enum)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c	captures=1:storage.type.c,2:entity.name.type.c
+rule	\b(void|char|short|int|long|float|double|signed|unsigned|_Bool|bool|_Complex|_Imaginary)\b	storage.type.c
+rule	\b(size_t|ssize_t|ptrdiff_t|intptr_t|uintptr_t|intmax_t|uintmax_t|wchar_t|char16_t|char32_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|va_list|FILE|time_t|clock_t|off_t)\b	support.type.c
+
+context keywords
+rule	\b(if|else|for|while|do|switch|case|default|break|continue|return|goto)\b	keyword.control.c
+rule	\b(sizeof|_Alignof|alignof|_Generic|typeof|__typeof__|offsetof|_Static_assert|static_assert)\b	keyword.operator.word.c
+rule	\b(defined)\b	keyword.operator.word.c
+rule	\b(asm|__asm__|__volatile__|__extension__)\b	keyword.other.c
+rule	\b(static|extern|inline|__inline|__inline__|const|volatile|register|restrict|__restrict|__restrict__|typedef|auto|_Thread_local|thread_local|_Noreturn|noreturn)\b	storage.modifier.c
+
+context operators
+rule	(->|\+\+|--|<<=|>>=|&&|\|\||==|!=|<=|>=|\+=|-=|\*=|/=|%=|&=|\|=|\^=)	keyword.operator.c
+rule	[+\-*/%&|^~!=<>?:]	keyword.operator.c
+
+context functions
+rule	\b([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*(?=\()	variable.function.c
+
+context labels
+rule	^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*:(?!:)	-	captures=1:entity.name.label.c

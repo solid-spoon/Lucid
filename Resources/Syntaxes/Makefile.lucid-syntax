@@ -1,0 +1,37 @@
+name: Makefile
+scope: source.makefile
+extensions: mak, mk
+filenames: makefile, gnumakefile, bsdmakefile, .makefile
+
+context main
+include make_comments
+include make_directives
+include make_define
+include make_variables
+include make_functions
+include make_targets
+
+context make_comments
+rule	^[[:space:]]*#.*$	comment.line.number-sign.makefile
+rule	[[:space:]]#.*$	comment.line.number-sign.makefile
+
+context make_directives
+rule	^[[:space:]]*(ifeq|ifneq|ifdef|ifndef|else|endif)\b	keyword.control.makefile
+rule	^[[:space:]]*(-?include|sinclude)[[:space:]]+(.+)$	keyword.control.makefile	captures=2:variable.other.makefile
+rule	^[[:space:]]*(override|export|unexport|vpath|undefine)\b	keyword.control.makefile
+
+context make_define
+region	^[[:space:]]*define\b.*$	^[[:space:]]*endef\b.*$	meta.variable.makefile	begin=keyword.control.makefile	end=keyword.control.makefile	content=main
+
+context make_variables
+rule	^[[:space:]]*([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*(::=|:=|\?=|\+=|!=|=)	-	captures=1:variable.other.makefile,2:keyword.operator.assignment.makefile
+rule	\$[@<^?*%+]	variable.language.makefile
+
+context make_functions
+rule	\$\(([A-Za-z_][A-Za-z0-9_-]*)[[:space:]]	-	captures=1:support.function.makefile
+rule	\$\{[A-Za-z_][A-Za-z0-9_-]*\}	constant.other.placeholder.makefile
+rule	\$\([^)]*\)	constant.other.placeholder.makefile
+
+context make_targets
+rule	^([^#\t][^:=\n]*?)[[:space:]]*:(?!=)	-	captures=1:entity.name.function.target.makefile
+rule	^\.PHONY\b	entity.name.function.target.makefile

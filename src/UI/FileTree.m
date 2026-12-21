@@ -215,15 +215,21 @@
                   validateDrop:(id<NSDraggingInfo>)info
                   proposedItem:(id)item
             proposedChildIndex:(NSInteger)index {
+    (void)index;
     FileNode *targetNode = item;
     if (targetNode && !targetNode.isDirectory) {
         targetNode = [outlineView parentForItem:targetNode];
     }
-    if (index != NSOutlineViewDropOnItemIndex) {
-        [outlineView setDropItem:targetNode dropChildIndex:NSOutlineViewDropOnItemIndex];
-    }
+    [outlineView setDropItem:targetNode dropChildIndex:NSOutlineViewDropOnItemIndex];
 
     NSURL *destDir = targetNode ? targetNode.url : self.rootURL;
+    BOOL isDirectory = NO;
+    if (!destDir || ![[NSFileManager defaultManager] fileExistsAtPath:destDir.path
+                                                          isDirectory:&isDirectory] ||
+        !isDirectory) {
+        return NSDragOperationNone;
+    }
+
     NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[[NSURL class]]
                                                                     options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
     if (urls.count == 0) return NSDragOperationNone;
@@ -245,8 +251,18 @@
          acceptDrop:(id<NSDraggingInfo>)info
                item:(id)item
          childIndex:(NSInteger)index {
+    (void)index;
     FileNode *targetNode = item;
+    if (targetNode && !targetNode.isDirectory) {
+        targetNode = [outlineView parentForItem:targetNode];
+    }
     NSURL *destDir = targetNode ? targetNode.url : self.rootURL;
+    BOOL isDirectory = NO;
+    if (!destDir || ![[NSFileManager defaultManager] fileExistsAtPath:destDir.path
+                                                          isDirectory:&isDirectory] ||
+        !isDirectory) {
+        return NO;
+    }
 
     NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[[NSURL class]]
                                                                     options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
@@ -536,7 +552,8 @@
     cell.textField.stringValue = node.name;
     if (node.isDirectory) {
         cell.imageView.image = [NSImage imageWithSystemSymbolName:@"folder.fill" accessibilityDescription:nil];
-        cell.imageView.contentTintColor = [NSColor systemCyanColor];
+        cell.imageView.contentTintColor =
+            [NSColor colorWithSRGBRed:0.0 green:0.75 blue:0.95 alpha:1.0];
         cell.textField.textColor = [NSColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:1.0];
     } else {
         cell.imageView.image = [NSImage imageWithSystemSymbolName:@"doc.text" accessibilityDescription:nil];

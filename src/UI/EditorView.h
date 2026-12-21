@@ -3,8 +3,7 @@
 @interface EditorView : NSView <NSTextViewDelegate>
 
 @property (nonatomic, copy) NSString *text;
-@property (nonatomic, copy) void (^onTextChange)(void);
-@property (nonatomic, readonly) NSUInteger lineCount;
+@property (nonatomic, copy) NSString *fileName;
 
 - (void)focus;
 

@@ -1,0 +1,29 @@
+name: Objective-C++
+scope: source.objc++
+extensions: mm
+include: ./Objective-C.lucid-syntax
+
+context main
+include objcpp_types
+include objcpp_keywords
+include objcpp_strings
+
+context objcpp_keywords
+rule	\b(if|else|for|while|do|switch|case|default|break|continue|return|goto|try|catch|throw|co_await|co_return|co_yield)\b	keyword.control.c++
+rule	\b(new|delete)\b	keyword.operator.memory.c++
+rule	\b(static_cast|dynamic_cast|const_cast|reinterpret_cast|typeid|sizeof|alignof|noexcept)\b	keyword.operator.word.c++
+rule	\b(and|or|not|xor|bitand|bitor|compl|and_eq|or_eq|xor_eq|not_eq)\b	keyword.operator.word.c++
+rule	\b(public|private|protected)\b	storage.modifier.access.c++
+rule	\b(virtual|override|final|friend|explicit|mutable|constexpr|consteval|constinit|thread_local)\b	storage.modifier.c++
+rule	\b(template|typename|class|struct|union|enum|namespace|using|requires|concept)\b	storage.type.c++
+rule	\b(nullptr|true|false)\b	constant.language.c++
+rule	\b(this)\b	variable.language.c++
+rule	\b(std)\b	support.namespace.c++
+
+context objcpp_types
+rule	\b(class|struct|union|enum)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c++	captures=1:storage.type.c++,2:entity.name.type.c++
+rule	\b(namespace)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c++	captures=1:storage.type.c++,2:entity.name.namespace.c++
+
+context objcpp_strings
+region	(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(	\)\1"	string.quoted.raw.c++	end_ref=1	begin=punctuation.definition.string.begin.c++	end=punctuation.definition.string.end.c++
+rule	::	punctuation.separator.scope.c++

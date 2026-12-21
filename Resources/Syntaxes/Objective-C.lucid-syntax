@@ -1,0 +1,44 @@
+name: Objective-C
+scope: source.objc
+extensions: m, h
+include: ./C.lucid-syntax
+
+context main
+include objc_strings
+include objc_keywords
+include objc_types
+include objc_cocoa
+include objc_misc
+
+context objc_strings
+region	@"	"	string.quoted.double.objc	escape=\	escape_scope=constant.character.escape.objc	line=1	continuation=\	content=objc_string_content
+region	@'	'	string.quoted.single.objc	escape=\	escape_scope=constant.character.escape.objc	line=1
+
+context objc_string_content
+rule	%[0-9.\-+]*[@diuoxXfFeEgGaAcCsSp]	constant.other.placeholder.objc
+
+context objc_keywords
+rule	@(interface|implementation|protocol)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.objc	captures=1:storage.type.objc,2:entity.name.type.objc
+rule	@(class)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.objc	captures=1:storage.type.objc,2:entity.name.type.objc
+rule	@(interface|implementation|protocol|end|class|optional|required|public|private|protected|package)\b	storage.type.objc
+rule	@(property|synthesize|dynamic|selector|encode|defs|compatibility_alias)\b	keyword.other.objc
+rule	@(try|catch|finally|throw|synchronized|autoreleasepool)\b	keyword.control.exception.objc
+rule	@(import)\b	keyword.control.import.objc
+rule	@(available)\b	keyword.other.availability.objc
+rule	\b(in|out|inout|oneway|bycopy|byref|__block|__weak|__strong|__unsafe_unretained|__autoreleasing|__kindof|__bridge|__bridge_transfer|__bridge_retained)\b	storage.modifier.objc
+rule	\b(nonatomic|atomic|strong|weak|copy|assign|retain|readonly|readwrite|getter|setter|nullable|nonnull|__nullable|__nonnull|NS_DESIGNATED_INITIALIZER|NS_UNAVAILABLE)\b	storage.modifier.objc
+
+context objc_types
+rule	\b(id|BOOL|SEL|Class|IMP|unichar|NSInteger|NSUInteger|CGFloat|NSTimeInterval|CGRect|CGPoint|CGSize|NSRange|NSZone|Protocol|Method|Ivar|Category|objc_object|objc_selector)\b	storage.type.objc
+rule	\b(YES|NO|nil|Nil)\b	constant.language.objc
+rule	\b(self|super|_cmd)\b	variable.language.objc
+
+context objc_cocoa
+rule	\b(CG(CGFloat|CGPoint|CGSize|CGRect|CGVector|CGAffineTransform|CGColor|CGColorRef|CGImage|CGImageRef|CGContext|CGContextRef|CGPath|CGPathRef|CGGradient|CGGradientRef|CGShading|CGLayer|CGLayerRef|CGFont|CGFontRef|CGDataProvider|CGDataProviderRef))\b	support.type.quartz
+rule	\b(NS|UI|CA|CG|CF|CI|CL|AV|MK|SK|WK|GK|PH|UN|CN|EK|HK|SCN|ARK|PDF|QL|VN|MTK|GLK)[A-Z][A-Za-z0-9_]*\b	support.class.cocoa
+
+context objc_misc
+rule	^[[:space:]]*#[[:space:]]*pragma[[:space:]]+mark.*	comment.line.pragma.objc
+rule	^[[:space:]]*([+-])[[:space:]]*\([^)]*\)[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)	-	captures=1:punctuation.definition.method.objc,2:entity.name.function.objc
+rule	^[[:space:]]*([+-])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)	-	captures=1:punctuation.definition.method.objc,2:entity.name.function.objc
+rule	^[[:space:]]*([+-])(?=[[:space:]]*\()	-	captures=1:punctuation.definition.method.objc

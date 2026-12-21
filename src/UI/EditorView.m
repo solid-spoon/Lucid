@@ -58,9 +58,10 @@
         self.textView.richText = NO;
         self.textView.usesFindBar = YES;
         self.textView.font = [NSFont monospacedSystemFontOfSize:14.0 weight:NSFontWeightRegular];
-        self.textView.backgroundColor = [NSColor colorWithRed:0.11 green:0.12 blue:0.14 alpha:1.0];
-        self.textView.textColor = [NSColor colorWithRed:0.86 green:0.88 blue:0.91 alpha:1.0];
-        self.textView.insertionPointColor = [NSColor systemCyanColor];
+        self.textView.backgroundColor = [Syntax backgroundColor];
+        self.textView.textColor = [Syntax defaultColor];
+        self.textView.insertionPointColor =
+            [NSColor colorWithSRGBRed:0.0 green:0.75 blue:0.95 alpha:1.0];
         self.textView.textContainerInset = NSMakeSize(20, 12);
 
         self.textView.automaticQuoteSubstitutionEnabled = NO;
@@ -81,11 +82,12 @@
 
 - (void)setText:(NSString *)text {
     self.textView.string = text ?: @"";
-    [Syntax highlight:self.textView.textStorage];
+    [Syntax highlight:self.textView.textStorage fileName:self.fileName];
 }
 
-- (NSUInteger)lineCount {
-    return [[self.textView.string componentsSeparatedByString:@"\n"] count];
+- (void)setFileName:(NSString *)fileName {
+    _fileName = [fileName copy];
+    [Syntax highlight:self.textView.textStorage fileName:_fileName];
 }
 
 - (void)focus {
@@ -93,8 +95,7 @@
 }
 
 - (void)textDidChange:(NSNotification *)notification {
-    [Syntax highlight:self.textView.textStorage];
-    if (self.onTextChange) self.onTextChange();
+    [Syntax highlight:self.textView.textStorage fileName:self.fileName];
 }
 
 @end

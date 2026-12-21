@@ -1,0 +1,40 @@
+name: YAML
+scope: source.yaml
+extensions: yaml, yml
+
+context main
+include yaml_comments
+include yaml_document
+include yaml_strings
+include yaml_keys
+include yaml_values
+include yaml_punctuation
+
+context yaml_comments
+rule	(?:^|[[:space:]])#.*$	comment.line.number-sign.yaml
+
+context yaml_document
+rule	^(---|\.\.\.)[[:space:]]*$	punctuation.definition.document.yaml
+rule	^%[A-Za-z][A-Za-z0-9_-]*.*$	keyword.other.directive.yaml
+
+context yaml_strings
+region	"	"	string.quoted.double.yaml	escape=\	escape_scope=constant.character.escape.yaml	line=1	continuation=\
+region	'	'	string.quoted.single.yaml	line=1
+
+context yaml_keys
+rule	^[[:space:]]*((?:-[[:space:]]+))([^#\s\-][^:\n]*?)(?=[[:space:]]*:)	-	captures=1:punctuation.separator.list.yaml,2:entity.name.tag.yaml
+rule	^[[:space:]]*()([^#\s][^:\n]*?)(?=[[:space:]]*:)	-	captures=2:entity.name.tag.yaml
+
+context yaml_values
+rule	^[[:space:]]*([-:])[[:space:]]+	-	captures=1:punctuation.separator.list.yaml
+rule	\b(true|false|yes|no|on|off)\b	constant.language.yaml
+rule	\b(null|~)\b	constant.language.yaml
+rule	\b[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[Tt ][0-9:.]+(?:[Zz]|[+-][0-9:]+)?)?\b	constant.other.timestamp.yaml
+rule	(?<![A-Za-z0-9_])-?(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)\b	constant.numeric.yaml
+rule	(?<![A-Za-z0-9_])&[A-Za-z0-9_-]+	variable.other.anchor.yaml
+rule	(?<![A-Za-z0-9_])\*[A-Za-z0-9_-]+	variable.other.alias.yaml
+rule	!!?[A-Za-z0-9_./-]+	entity.name.tag.yaml
+rule	<<(?=[[:space:]]*:)	keyword.operator.merge.yaml
+
+context yaml_punctuation
+rule	[\[\]{},]	punctuation.separator.flow.yaml

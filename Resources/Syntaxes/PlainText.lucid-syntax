@@ -1,0 +1,3 @@
+name: Plain Text
+scope: text.plain
+extensions: txt, log, text

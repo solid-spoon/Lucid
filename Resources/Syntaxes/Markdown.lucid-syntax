@@ -1,0 +1,38 @@
+name: Markdown
+scope: text.html.markdown
+extensions: md, markdown, mdown, mkd
+
+context main
+include block
+include inline
+
+context block
+region	^[[:space:]]*(`{3,}|~{3,})[[:space:]]*([A-Za-z0-9_+.#-]*)[[:space:]]*$	^[[:space:]]*\1[[:space:]]*$	markup.raw.block.markdown	begin=punctuation.definition.raw.begin.markdown	end=punctuation.definition.raw.end.markdown	end_ref=1	embed_ref=2	captures=1:punctuation.definition.raw.begin.markdown,2:entity.name.tag.language.markdown
+rule	^[[:space:]]*(#{1,6})[[:space:]].*	markup.heading.markdown	captures=1:punctuation.definition.heading.markdown
+rule	[[:space:]]+#+[[:space:]]*$	punctuation.definition.heading.markdown
+rule	^[[:space:]]*=+[[:space:]]*$	markup.heading.markdown
+rule	^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[([ xX])\][[:space:]]	markup.list.markdown	captures=1:punctuation.definition.list.markdown,2:constant.language.task.markdown
+rule	^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]	markup.list.markdown	captures=1:punctuation.definition.list.markdown
+region	^[[:space:]]*>[[:space:]]?	$	markup.quote.markdown	line	begin=punctuation.definition.quote.markdown	content=inline
+region	^(?: {4}|\t)	$	markup.raw.block.markdown	line
+rule	^[[:space:]]*\|[[:space:]]*:?-{3,}:?[[:space:]]*(\|[[:space:]]*:?-{3,}:?[[:space:]]*)+\|?[[:space:]]*$	markup.table.separator.markdown
+rule	^[[:space:]]*\|.*\|[[:space:]]*$	markup.table.markdown
+rule	^[[:space:]]*([-*_])(?:[[:space:]]*\1){2,}[[:space:]]*$	punctuation.definition.hr.markdown
+
+context inline
+region	(`+)	\1	markup.raw.inline.markdown	end_ref=1	line=1	begin=punctuation.definition.raw.begin.markdown	end=punctuation.definition.raw.end.markdown
+rule	!\[([^\]\n]*)\]\(([^)\n]*)\)	markup.link.image.markdown	captures=1:markup.link.label.markdown,2:markup.link.url.markdown
+rule	\[([^\]\n]*)\]\(([^)\n]*)\)	markup.link.markdown	captures=1:markup.link.label.markdown,2:markup.link.url.markdown
+rule	\[([^\]\n]+)\]\[([^\]\n]*)\]	markup.link.markdown	captures=1:markup.link.label.markdown,2:markup.link.url.markdown
+rule	\[\^([^\]\n]+)\]	markup.link.footnote.markdown	captures=1:markup.link.label.markdown
+rule	<((?:https?|ftp|mailto):[^>\s]+)>	markup.link.url.markdown	captures=1:markup.link.url.markdown
+rule	</?[A-Za-z][^>\n]*>	entity.name.tag.html.markdown
+rule	\*\*\*(?=\S)(?:[^*\n]|\*(?!\*))+\*\*\*	markup.bold.italic.markdown
+rule	___(?=\S)(?:[^_\n]|_(?!_))+___	markup.bold.italic.markdown
+rule	\*\*(?=\S)(?:[^*\n]|\*(?!\*))+\*\*	markup.bold.markdown
+rule	__(?=\S)(?:[^_\n]|_(?!_))+__	markup.bold.markdown
+rule	~~(?=\S)[^~\n]+~~	markup.strikethrough.markdown
+rule	(?<!\*)\*(?=\S)[^*\n]+\*(?!\*)	markup.italic.markdown
+rule	(?<!_)_(?=\S)[^_\n]+_(?!_)	markup.italic.markdown
+rule	\\[\\`*{}\[\]()#+\-.!_>~|]	constant.character.escape.markdown
+rule	&(#x?[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);	constant.character.entity.markdown

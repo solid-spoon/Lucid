@@ -1,0 +1,24 @@
+name: Git Config
+scope: source.git-config
+filenames: .gitconfig, .gitmodules, gitconfig
+
+context main
+include git_comments
+include git_sections
+include git_keys
+include git_values
+
+context git_comments
+rule	^[[:space:]]*[#;].*$	comment.line.git-config
+rule	[[:space:]][#;].*$	comment.line.git-config
+
+context git_sections
+rule	^[[:space:]]*\[([^\]]+)\]	entity.name.section.git-config	captures=1:entity.name.section.git-config
+
+context git_keys
+rule	^[[:space:]]*([A-Za-z][A-Za-z0-9-]*)[[:space:]]*=(?!=)	-	captures=1:entity.name.tag.git-config
+
+context git_values
+rule	\b(true|false|yes|no|on|off)\b	constant.language.git-config
+rule	\b[0-9]+\b	constant.numeric.git-config
+region	"	"	string.quoted.double.git-config	escape=\	escape_scope=constant.character.escape.git-config	line=1

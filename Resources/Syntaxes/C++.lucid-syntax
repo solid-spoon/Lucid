@@ -1,0 +1,45 @@
+name: C++
+scope: source.c++
+extensions: cpp, cc, cxx, c++, hpp, hh, hxx, ipp, tpp
+include: ./C.lucid-syntax
+
+context main
+include cpp_strings
+include cpp_numbers
+include cpp_types
+include cpp_keywords
+include cpp_misc
+
+context cpp_strings
+region	(?:u8|u|U|L)?R"([^()\\\s]{0,16})\(	\)\1"	string.quoted.raw.c++	end_ref=1	begin=punctuation.definition.string.begin.c++	end=punctuation.definition.string.end.c++
+region	///	$	comment.block.documentation.c++	line	begin=punctuation.definition.comment.c++
+region	//!	$	comment.block.documentation.c++	line	begin=punctuation.definition.comment.c++
+
+context cpp_numbers
+rule	\b(0[xX][0-9a-fA-F']+(?:\.[0-9a-fA-F']*)?(?:[pP][+-]?[0-9]+)?|0[bB][01']+|[0-9][0-9']*(?:\.[0-9']*)?(?:[eE][+-]?[0-9]+)?)[uUlLfF]*\b	constant.numeric.c++
+
+context cpp_types
+rule	\b(class|struct|union|enum)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c++	captures=1:storage.type.c++,2:entity.name.type.c++
+rule	\b(namespace)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c++	captures=1:storage.type.c++,2:entity.name.namespace.c++
+rule	\b(concept)[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)	storage.type.c++	captures=1:storage.type.c++,2:entity.name.type.c++
+rule	\b(void|char|short|int|long|float|double|signed|unsigned|bool|wchar_t|char8_t|char16_t|char32_t|auto|decltype|typename)\b	storage.type.c++
+rule	\b(size_t|ssize_t|ptrdiff_t|intptr_t|uintptr_t|intmax_t|uintmax_t|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|string|string_view|vector|map|unordered_map|set|unordered_set|pair|tuple|optional|variant|any|shared_ptr|unique_ptr|weak_ptr|function)\b	support.type.c++
+
+context cpp_keywords
+rule	\b(if|else|for|while|do|switch|case|default|break|continue|return|goto|try|catch|throw|co_await|co_return|co_yield)\b	keyword.control.c++
+rule	\b(new|delete)\b	keyword.operator.memory.c++
+rule	\b(static_cast|dynamic_cast|const_cast|reinterpret_cast|typeid|sizeof|alignof|noexcept)\b	keyword.operator.word.c++
+rule	\b(and|or|not|xor|bitand|bitor|compl|and_eq|or_eq|xor_eq|not_eq)\b	keyword.operator.word.c++
+rule	\b(public|private|protected)\b	storage.modifier.access.c++
+rule	\b(virtual|override|final|friend|explicit|mutable|constexpr|consteval|constinit|const|volatile|static|extern|inline|register|thread_local)\b	storage.modifier.c++
+rule	\b(template|typename|class|struct|union|enum|namespace|using|typedef|requires|concept)\b	storage.type.c++
+rule	\b(nullptr|true|false)\b	constant.language.c++
+rule	\b(this)\b	variable.language.c++
+rule	\b(std)\b	support.namespace.c++
+
+context cpp_misc
+rule	\bstd::([A-Za-z_][A-Za-z0-9_]*)	support.class.c++
+rule	\boperator[[:space:]]*([^[:space:](]+)	keyword.operator.c++	captures=1:entity.name.function.operator.c++
+region	\[\[	\]\]	meta.annotation.c++	begin=punctuation.definition.annotation.begin.c++	end=punctuation.definition.annotation.end.c++
+rule	::	punctuation.separator.scope.c++
+rule	^[[:space:]]*import[[:space:]]+(<[^>\n]*>|"[^"\n]*")	keyword.control.import.c++	captures=1:string.quoted.include.c++
