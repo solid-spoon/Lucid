@@ -2,7 +2,7 @@ APP_NAME = Lucid
 BUNDLE = $(APP_NAME).app
 CONTENTS = $(BUNDLE)/Contents
 MACOS = $(CONTENTS)/MacOS
-SRCS = main.m Syntax.m
+SRCS = main.m Syntax.m FileTree.m EditorView.m MainWindow.m
 
 CC = clang
 CFLAGS = -fobjc-arc -O2 -Wall
@@ -21,7 +21,7 @@ $(BUNDLE): $(SRCS)
 	<key>CFBundleIdentifier</key><string>com.solidspoon.Lucid</string>\n\
 	<key>CFBundleName</key><string>$(APP_NAME)</string>\n\
 	<key>CFBundlePackageType</key><string>APPL</string>\n\
-	<key>CFBundleVersion</key><string>0.1.0</string>\n\
+	<key>CFBundleVersion</key><string>0.2.0</string>\n\
 	<key>NSHighResolutionCapable</key><true/>\n\
 	<key>CFBundleDocumentTypes</key>\n\
 	<array>\n\
@@ -41,8 +41,7 @@ install: all
 	sudo chmod +x /usr/local/bin/lc
 
 run: all
-	open $(BUNDLE) --args "$(PWD)/main.m"
+	open $(BUNDLE) --args "$(PWD)"
 
 clean:
 	rm -rf $(BUNDLE)
-
