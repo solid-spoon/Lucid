@@ -24,9 +24,6 @@ A fast, lightweight native code editor for macOS written in Objective-C.
 - `tests/` — Foundation runtime tests for the parser and highlighter
 - `docs/` — project documentation, including the syntax definition format
 
-`Resources/old/` contains upstream Sublime Text syntax references used during
-development. It is excluded from the application bundle.
-
 ## Build & Install
 
 Requires macOS 11 or later and the Xcode command line tools (`clang` and `make`).
