@@ -8,7 +8,9 @@ APP_ICON = Resources/AppIcon.icns
 APP_ICON_RESOURCE = $(RESOURCES)/AppIcon.icns
 SYNTAX_RESOURCE_STAMP = $(RESOURCES)/Syntaxes/.stamp
 INFO_PLIST = $(CONTENTS)/Info.plist
+SIGNATURE_STAMP = $(CONTENTS)/_CodeSignature/CodeResources
 USER_APPLICATIONS = $(HOME)/Applications
+LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 SRCS = src/main.m \
        src/Syntax/Syntax.m \
@@ -27,9 +29,9 @@ FRAMEWORKS = -framework Cocoa
 
 .PHONY: all install app-install run clean
 
-all: $(APP_EXECUTABLE) $(APP_ICON_RESOURCE) $(SYNTAX_RESOURCE_STAMP) $(INFO_PLIST)
+all: $(APP_EXECUTABLE) $(APP_ICON_RESOURCE) $(SYNTAX_RESOURCE_STAMP) $(INFO_PLIST) $(SIGNATURE_STAMP)
 
-$(MACOS) $(RESOURCES)/Syntaxes $(CONTENTS):
+$(MACOS) $(RESOURCES) $(RESOURCES)/Syntaxes $(CONTENTS):
 	mkdir -p $@
 
 $(APP_EXECUTABLE): $(SRCS) $(HEADERS) Makefile | $(MACOS)
@@ -71,6 +73,9 @@ $(INFO_PLIST): Makefile | $(CONTENTS)
 </dict>\n\
 </plist>\n' > $@
 
+$(SIGNATURE_STAMP): $(APP_EXECUTABLE) $(APP_ICON_RESOURCE) $(SYNTAX_RESOURCE_STAMP) $(INFO_PLIST) | $(CONTENTS)
+	codesign --force --sign - "$(BUNDLE)"
+
 install: all
 	sudo mkdir -p /usr/local/bin
 	printf '#!/bin/sh\nif [ -n "$$1" ]; then\n  TARGET=$$(cd "$$(dirname "$$1")" 2>/dev/null && pwd)/$$(basename "$$1")\n  open -a "$(PWD)/$(BUNDLE)" --args "$$TARGET"\nelse\n  open -a "$(PWD)/$(BUNDLE)"\nfi\n' | sudo tee /usr/local/bin/lc > /dev/null
@@ -78,7 +83,9 @@ install: all
 
 app-install: all
 	mkdir -p "$(USER_APPLICATIONS)"
+	rm -rf "$(USER_APPLICATIONS)/$(APP_NAME).app"
 	ditto "$(BUNDLE)" "$(USER_APPLICATIONS)/$(APP_NAME).app"
+	"$(LSREGISTER)" -f "$(USER_APPLICATIONS)/$(APP_NAME).app"
 
 run: all
 	open $(BUNDLE) --args "$(PWD)"
